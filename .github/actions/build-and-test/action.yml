@@ -19,6 +19,16 @@ inputs:
     required: false
     default: 'XrmSync/XrmSync.csproj'
 
+  release-version:
+    description: 'Validated version parsed from the release tag (empty for development builds)'
+    required: false
+    default: ''
+
+  release-notes-path:
+    description: 'Markdown annotation file from the validated tag'
+    required: false
+    default: ''
+
 runs:
   using: 'composite'
   steps:
@@ -27,9 +37,12 @@ runs:
       with:
         dotnet-version: '10.0.x'
     
-    - name: Set version from CHANGELOG.md
+    - name: Prepare version and changelog from annotated tag
       shell: pwsh
-      run: ./scripts/Set-VersionFromChangelog.ps1 -ChangelogPath CHANGELOG.md -CsprojPath XrmSync/XrmSync.csproj
+      env:
+        RELEASE_VERSION: ${{ inputs.release-version }}
+        RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}
+      run: ./scripts/Set-ReleaseMetadata.ps1 -Version "$env:RELEASE_VERSION" -ReleaseNotesPath "$env:RELEASE_NOTES_PATH"
     
     - name: Cache NuGet packages
       uses: actions/cache@v5
@@ -80,6 +93,14 @@ runs:
       shell: pwsh
       run: dotnet pack XrmSync/XrmSync.csproj --no-build --configuration Release --output XrmSync/nupkg
       
+    - name: Verify packaged version and changelog
+      if: inputs.release-version != ''
+      shell: pwsh
+      env:
+        RELEASE_VERSION: ${{ inputs.release-version }}
+        RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}
+      run: ./scripts/Verify-ReleasePackage.ps1 -Version "$env:RELEASE_VERSION" -ReleaseNotesPath "$env:RELEASE_NOTES_PATH"
+
     - name: Upload NuGet package artifact
       uses: actions/upload-artifact@v6
       with:

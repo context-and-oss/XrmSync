@@ -82,6 +82,11 @@ dotnet build -c Release
 dotnet pack XrmSync/XrmSync.csproj
 ```
 
+### Releases
+
+See [Releasing with FlightControl](.github/RELEASING.md) for the release branch,
+tag/annotation contract, offline workflow checks, and onboarding prerequisites.
+
 ### Testing Guidelines
 
 - All new features should include unit tests

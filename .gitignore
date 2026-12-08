@@ -58,3 +58,7 @@ test-outputs/
 # Claude files
 .claude/*.local.json
 .claude/statusline.sh
+
+# Generated from annotated release tags (historical notes live in docs/archive/)
+/CHANGELOG.md
+/ReleaseMetadata.props
