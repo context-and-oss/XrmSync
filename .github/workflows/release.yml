@@ -4,60 +4,58 @@ on:
   push:
     tags:
       - 'v*'
+  # Manual runs only build/test/pack; they never publish.
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: 'Perform a dry run (skip actual NuGet publish)'
-        required: false
-        default: true
-        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   publish:
     name: Build and Publish to NuGet
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
     runs-on: windows-latest
     permissions:
       contents: write      # For release asset upload
       id-token: write      # Required for OIDC token (NuGet Trusted Publishing)
     steps:
+      # Fetch the tag object as well as its history, and check out its exact commit.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate annotated release tag and read release notes
+        if: github.event_name == 'push'
+        id: tag
+        shell: bash
+        run: bash .github/scripts/validate-release-tag.sh
       
       - name: Build and Test
         uses: ./.github/actions/build-and-test
         with:
           configuration: Release
           skip-analyzer-tests: true
-
-      - name: 📎 Add packages to release
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $assets = @(Get-ChildItem -Path ./XrmSync/nupkg -File | Where-Object { $_.Extension -in '.nupkg', '.snupkg' })
-          if ($assets.Count -eq 0) {
-            Write-Error "No NuGet packages found to upload to the release"
-            exit 1
-          }
-
-          $tag = "${{ github.ref_name }}"
-          $assetPaths = @($assets | ForEach-Object { $_.FullName })
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $assetPaths --clobber
-          } else {
-            gh release create $tag $assetPaths --title $tag --verify-tag
-          }
+          release-version: ${{ steps.tag.outputs.version }}
+          release-notes-path: ${{ github.event_name == 'push' && format('{0}/flightcontrol-release-notes.md', runner.temp) || '' }}
 
       - name: 🔑 Login to NuGet (OIDC)
         id: nuget-login
         uses: nuget/login@v1
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == 'false'
+        if: github.event_name == 'push'
         with:
           user: ${{ secrets.NUGET_USER }}
 
       - name: Publish to NuGet
+        if: github.event_name == 'push'
         shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
           Write-Host "Looking for nupkg files..."
           $nupkgFiles = Get-ChildItem -Path "XrmSync/nupkg/*.nupkg" -File
@@ -73,16 +71,32 @@ jobs:
             Write-Host "  Size: $([math]::Round($file.Length / 1KB, 2)) KB"
           }
           
-          # For automatic triggers (push tags), always publish
-          # For manual triggers, only publish if dry_run is explicitly set to false
-          $isDryRun = "${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ github.event.inputs.dry_run }}" -ne "false"
-          
-          if ($isDryRun) {
-            Write-Host "Dry run mode - skipping NuGet publish"
-          } else {
-            Write-Host "Publishing to NuGet..."
-            foreach ($file in $nupkgFiles) {
-              Write-Host "Publishing: $($file.FullName)"
-              dotnet nuget push "$($file.FullName)" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
-            }
+          Write-Host "Publishing to NuGet..."
+          foreach ($file in $nupkgFiles) {
+            Write-Host "Publishing: $($file.FullName)"
+            dotnet nuget push "$($file.FullName)" --api-key "$env:NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { throw "NuGet publish failed for $($file.Name)" }
           }
+
+      # FlightControl handles documentation only after this release is published.
+      # A duplicate release fails: never upload --clobber or update an existing release.
+      - name: 📎 Publish GitHub Release with packages
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          $assets = @(Get-ChildItem -Path ./XrmSync/nupkg -File | Where-Object { $_.Extension -in '.nupkg', '.snupkg' })
+          if ($assets.Count -eq 0) {
+            throw "No NuGet packages found to upload to the release"
+          }
+
+          $assetPaths = @($assets | ForEach-Object { $_.FullName })
+          $flags = @()
+          if ($env:RELEASE_VERSION.Contains('-')) {
+            $flags += '--prerelease', '--latest=false'
+          }
+          $notes = Join-Path $env:RUNNER_TEMP 'flightcontrol-release-notes.md'
+          gh release create "$env:GITHUB_REF_NAME" @assetPaths --repo "$env:GITHUB_REPOSITORY" --title "$env:GITHUB_REF_NAME" --verify-tag --notes-file "$notes" @flags
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Release creation failed" }

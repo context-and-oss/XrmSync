@@ -2,6 +2,7 @@
 
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
+		<Version>0.0.0-dev</Version>
 	</PropertyGroup>
 
 	<PropertyGroup>
@@ -20,6 +21,9 @@
 		<Authors>Context&amp;</Authors>
 	</PropertyGroup>
 
+	<!-- Generated from the validated release tag, never from the archived changelog. -->
+	<Import Project="../ReleaseMetadata.props" Condition="Exists('../ReleaseMetadata.props')" />
+
 	<ItemGroup>
 		<ProjectReference Include="..\Dataverse\Dataverse.csproj" />
 		<ProjectReference Include="..\SyncService\SyncService.csproj" />
@@ -35,6 +39,7 @@
 	<ItemGroup>
 		<None Include="..\LICENSE" Pack="true" PackagePath="" />
 		<None Include="..\README.md" Pack="true" PackagePath="" />
+		<None Include="..\CHANGELOG.md" Pack="true" PackagePath="" Condition="Exists('../CHANGELOG.md')" />
 		<None Include="..\resources\delegate.png" Pack="true" PackagePath="" />
 	</ItemGroup>
 
@@ -46,5 +51,9 @@
 	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	  </None>
 	</ItemGroup>
+
+	<Target Name="RequireReleaseChangelog" BeforeTargets="GenerateNuspec" Condition="'$(FlightControlRelease)' == 'true'">
+		<Error Condition="!Exists('../CHANGELOG.md')" Text="Release packages require the annotated tag changelog." />
+	</Target>
 
 </Project>
