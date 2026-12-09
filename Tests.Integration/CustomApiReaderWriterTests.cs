@@ -25,7 +25,7 @@ public sealed class CustomApiReaderWriterTests : TestBase
 		var reader = sp.GetRequiredService<ICustomApiReader>();
 
 		// Act
-		var result = reader.GetCustomApis(solutionId);
+		var result = reader.GetCustomApis(solutionId, Guid.Empty);
 
 		// Assert
 		Assert.Empty(result);
@@ -62,7 +62,7 @@ public sealed class CustomApiReaderWriterTests : TestBase
 		var reader = sp.GetRequiredService<ICustomApiReader>();
 
 		// Act
-		var result = reader.GetCustomApis(solutionId);
+		var result = reader.GetCustomApis(solutionId, assemblyId);
 
 		// Assert
 		Assert.Single(result);
@@ -110,7 +110,7 @@ public sealed class CustomApiReaderWriterTests : TestBase
 		var reader = sp.GetRequiredService<ICustomApiReader>();
 
 		// Act
-		var result = reader.GetCustomApis(solutionId);
+		var result = reader.GetCustomApis(solutionId, assemblyId);
 
 		// Assert
 		Assert.Empty(result);

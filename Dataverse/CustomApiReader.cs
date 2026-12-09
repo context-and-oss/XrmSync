@@ -7,16 +7,18 @@ namespace XrmSync.Dataverse;
 
 internal class CustomApiReader(IDataverseReader reader) : ICustomApiReader
 {
-	public List<CustomApiDefinition> GetCustomApis(Guid solutionId)
+	public List<CustomApiDefinition> GetCustomApis(Guid solutionId, Guid assemblyId)
 	{
 		// Get CustomAPIs that are part of the solution
 		List<CustomApiDefinition> data = [..
-			from api in reader.CustomApis
-			join sc in reader.SolutionComponents on api.CustomAPIId equals sc.ObjectId
+			from sc in reader.SolutionComponents
+			join api in reader.CustomApis on sc.ObjectId equals api.CustomAPIId
+			join pt in reader.PluginTypes on api.PluginTypeId!.Id equals pt.PluginTypeId
 			where sc.SolutionId != null && sc.SolutionId.Id == solutionId
+				&& pt.PluginAssemblyId != null && pt.PluginAssemblyId.Id == assemblyId
 			select new CustomApiDefinition(api.Name ?? string.Empty)
 			{
-				Id = api.Id,
+				Id = api.CustomAPIId.GetValueOrDefault(),
 				UniqueName = api.UniqueName ?? string.Empty,
 				DisplayName = api.DisplayName ?? string.Empty,
 				Description = api.Description ?? string.Empty,
