@@ -260,12 +260,10 @@ internal class PluginSyncService(
 			return null;
 		}
 
-		var pluginDefinitions = GetPluginTypes(solutionId, assemblyInfo.Id);
-
 		return assemblyInfo with
 		{
-			Plugins = [.. pluginDefinitions],
-			CustomApis = customApiReader.GetCustomApis(solutionId),
+			Plugins = GetPluginTypes(solutionId, assemblyInfo.Id),
+			CustomApis = customApiReader.GetCustomApis(solutionId, assemblyInfo.Id),
 		};
 	}
 
