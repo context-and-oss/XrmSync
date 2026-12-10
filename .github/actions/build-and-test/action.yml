@@ -72,6 +72,11 @@ runs:
       shell: pwsh
       run: dotnet test Tests/ --configuration ${{ inputs.configuration }} --verbosity normal --filter 'Category!=AssemblyAnalyzer'
     
+    - name: Test Dataverse integration (in-memory)
+      shell: pwsh
+      # Build this project as well: release runs may have built only the CLI project.
+      run: dotnet test Tests.Integration/ --configuration ${{ inputs.configuration }} --verbosity normal
+
     - name: Test analyzers
       if: inputs.skip-analyzer-tests != 'true'
       shell: pwsh
