@@ -57,7 +57,9 @@ try {
 
     # Parse every existing workflow PowerShell block without executing feed publication.
     $workflow = Get-Content (Join-Path $root '.github/workflows/release.yml') -Raw
-    $blocks = [regex]::Matches($workflow, '(?m)^        run: \|\r?\n((?:          .*\r?\n|\s*\r?\n)+)')
+    $blocks = @([regex]::Split($workflow, '(?m)^      - ') | Where-Object { $_ -match '(?m)^        shell: pwsh\r?$' } | ForEach-Object {
+        [regex]::Matches($_, '(?m)^        run: \|\r?\n((?:          .*\r?\n|\s*\r?\n)+)')
+    })
     foreach ($block in $blocks) {
         $body = $block.Groups[1].Value -replace '(?m)^          ', ''
         $tokens = $null; $errors = $null
@@ -71,6 +73,8 @@ try {
     New-Item -ItemType File 'XrmSync/nupkg/tool.nupkg', 'XrmSync/nupkg/tool.snupkg' | Out-Null
     $env:RUNNER_TEMP = $temp
     $env:GITHUB_REPOSITORY = 'test/offline'
+    $env:CLI_HELP_ASSET = Join-Path $temp 'flightcontrol-cli-help.json'
+    '{}' | Set-Content $env:CLI_HELP_ASSET
     '# Literal notes $(never execute)' | Set-Content (Join-Path $temp 'flightcontrol-release-notes.md')
     # This function shadows the real CLI. No gh request is made by these checks.
     function gh {
@@ -90,6 +94,7 @@ try {
         foreach ($extension in @('nupkg', 'snupkg')) {
             if (-not ($actual | Where-Object { [IO.Path]::GetFileName($_) -eq "tool.$extension" })) { throw "Missing $extension asset" }
         }
+        if ($env:CLI_HELP_ASSET -notin $actual) { throw 'Missing CLI help release asset' }
         if ($actual[$actual.IndexOf('--notes-file') + 1] -ne (Join-Path $temp 'flightcontrol-release-notes.md')) { throw 'Wrong notes file' }
         if (('--prerelease' -in $actual) -ne $version.Contains('-')) { throw 'Wrong prerelease policy' }
         if (('--latest=false' -in $actual) -ne $version.Contains('-')) { throw 'Wrong latest policy' }
@@ -97,11 +102,20 @@ try {
             if ($forbidden -in $actual) { throw "Unexpected $forbidden" }
         }
     }
+    $helpAsset = $env:CLI_HELP_ASSET
+    foreach ($missing in @('', (Join-Path $temp 'missing.json'))) {
+        $env:CLI_HELP_ASSET = $missing
+        $script:ghArgs = @()
+        $failed = $false
+        try { & $release } catch { $failed = $true }
+        if (-not $failed -or $script:ghArgs.Count) { throw 'Release accepted missing help asset' }
+    }
+    $env:CLI_HELP_ASSET = $helpAsset
     $script:ghExitCode = 1 # e.g. GitHub refuses an already existing release
     $failed = $false
     try { & $release } catch { $failed = $true }
     if (-not $failed) { throw 'GitHub Release failure was ignored' }
-    Write-Host 'PASS: workflow PowerShell syntax; release assets/notes/flags; CLI failure propagation'
+    Write-Host 'PASS: workflow PowerShell syntax; package/help assets/notes/flags; missing-help rejection; gh failure propagation'
 } finally {
     Set-Location $originalLocation
     Remove-Item -Recurse -Force $temp

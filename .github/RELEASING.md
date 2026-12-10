@@ -41,9 +41,10 @@ prefix `v`, not the Actions filter `v*`.
   evaluated as shell input or replaced with commit/changelog/generated notes.
   FlightControl supplies unsigned tags; a PGP signature alone is not notes.
 - Existing build, filtered tests, pack, artifact upload, and NuGet OIDC publishing
-  run before the single GitHub Release creation step. Both `.nupkg` and `.snupkg`
-  files, when present, remain release assets. Releases are published immediately
-  using the existing tag and the Markdown file, with no draft, tag creation,
+  are preserved. CLI help capture runs after pack and before NuGet login/publishing
+  and the single GitHub Release creation step. Both `.nupkg` and `.snupkg`
+  files, when present, remain release assets alongside `flightcontrol-cli-help.json`.
+  Releases are published immediately using the existing tag and the Markdown file, with no draft, tag creation,
   retagging, or overwrite path. A failed NuGet push stops release creation.
 - Prerelease packages continue to be published to NuGet. Versions with a suffix
   are marked GitHub prereleases and not latest; stable versions are normal
@@ -51,16 +52,51 @@ prefix `v`, not the Actions filter `v*`.
   should also participate in release comparisons and documentation (the latest
   archived changelog calls `v1.0.1` the first stable release).
 - Manual workflow dispatch is **always build/test/pack only**. It cannot publish
-  NuGet packages or a GitHub Release. The old `dry_run=false` publishing path has
-  been removed so publication always requires a validated newly pushed tag.
+  NuGet packages or a GitHub Release. It also validates packaged CLI help, so it
+  requires the same public helper download and origin variable. The old
+  `dry_run=false` publishing path has been removed so publication always requires a validated newly pushed tag.
 - A per-ref concurrency group prevents overlapping runs for the same tag. Only
   the publishing job receives Contents write and OIDC token write permissions;
   the workflow default is Contents read. Checkout does not persist credentials.
 - FlightControl handles documentation after the release is published; this
-  workflow does not call FlightControl or write documentation elsewhere. An
-  existing GitHub Release makes creation fail, not update its body/assets. Inspect
+  workflow only downloads the public CI helper from FlightControl; it does not
+  trigger documentation or write it elsewhere. An existing GitHub Release makes creation fail, not update its body/assets. Inspect
   partial failures before rerunning; retry documentation in FlightControl if
   that was the only failing stage.
+
+## Packaged public CLI help
+
+Set the repository Actions variable **`FLIGHTCONTROL_ORIGIN`** in GitHub Settings →
+Secrets and variables → Actions → Variables to:
+
+```text
+https://flightcontrol.greenforest-a19d0422.swedencentral.azurecontainerapps.io
+```
+
+The release workflow retains the example's versioned `/ci/v1/capture-cli-help.mjs`
+URL and SHA-256 `880778bed65ad96e0494a01b0eb2f95cf59050e8c51573d8e6c62ee05ce463d5`.
+`curl` accepts HTTPS only; download/checksum/help failures stop before publishing.
+An outdated-helper warning is advisory. Upgrade the URL and checksum together;
+do not use a fixed checksum with `/ci/latest/`. The runner needs no access to the
+private FlightControl repository or extra credentials.
+
+`scripts/Prepare-CliHelp.ps1` installs the single just-built `.nupkg` at its exact
+manifest version using an isolated local-only feed and package cache. It invokes
+that packaged executable with the CI-only `XRMSYNC_HELP_PLAN_PATH` environment
+variable set. Before parsing or executing commands, the program writes a JSON
+plan enumerated from its actual `System.CommandLine` registrations (root, public
+subcommands, and nested commands; hidden commands excluded). No second command
+list, help-text scraping, configuration loading, or Dataverse handlers are used.
+Without that variable, CLI behavior is unchanged. The variable is restored before
+capture, which invokes only public `--help` commands with the installed executable
+from a temporary working directory, away from repository-local configuration.
+
+The plan, installed tool, downloaded helper, and generated help asset live under
+runner temporary storage, not in Git. The existing GitHub Release step requires
+and attaches the help asset along with the existing package assets. Its tag and
+commit fields identify the validated release checkout. **Help becomes public in
+FlightControl documentation, even for private tools**; never put credentials,
+local paths, or internal configuration in public help.
 
 ## Before a FlightControl system admin enables the tool
 
@@ -74,17 +110,22 @@ prefix `v`, not the Actions filter `v*`.
    permits replacing existing tags. Check signature requirements: FlightControl's
    example creates unsigned annotated tags. Ensure restrictions do not block
    those tags or their Actions runs.
-4. Confirm `NUGET_USER` and the NuGet trusted-publishing policy still allow this
+4. Set/confirm `FLIGHTCONTROL_ORIGIN` above and verify the public HTTPS helper
+   download and pinned hash from a GitHub Actions runner, without credentials.
+   Authenticated `gh` setup validation is not a runner connectivity test.
+5. Confirm `NUGET_USER` and the NuGet trusted-publishing policy still allow this
    repository/workflow and tag push event. The existing workflow name, Windows
    runner, NuGet source, and OIDC login action are unchanged.
-5. If public documentation is wanted, separately check the App's access to
+6. If public documentation is wanted, separately check the App's access to
    `context-and-sandbox/Ducktales`, its writer prompt, and permission for direct
    documentation commits on that repository's default branch. The tool workflow
    needs no Ducktales credentials.
-6. Test the full contract in a disposable **test repository/feed**, with its own
+7. Test the full contract in a disposable **test repository/feed**, with its own
    App installation and trusted-publishing configuration. Push valid stable and
    prerelease annotated tags and confirm exact commit/package version, literal
-   release body, assets, published status, and FlightControl documentation.
+   release body, package/help assets (including root and nested help), published
+   status, and FlightControl documentation. Verify public-download, checksum, and
+   help-capture failures stop before NuGet publication.
    Push lightweight/blank tags and confirm no package/release publication;
    verify tag rules, repeat-release failure, and build-only manual dispatch.
    Do not run that publishing test against the production package.
@@ -96,12 +137,19 @@ pwsh -NoProfile -File scripts/Test-ReleaseTag.ps1
 bash -n .github/scripts/validate-release-tag.sh
 actionlint
 pwsh -NoProfile -File scripts/Test-ReleaseWorkflow.ps1
+# After building/packing; helper fetched through gh into an off-repository directory:
+pwsh -NoProfile -File scripts/Test-CliHelp.ps1 -HelperPath /tmp/flightcontrol-helper/capture-cli-help.mjs
 ```
 
 The tag tests use disposable local repositories. The PowerShell tests use
 temporary release metadata files and package fixtures and a mocked `gh` function, so they cannot
 publish. They cover stable/prerelease versions, literal Markdown, wrong prefixes
 and versions, lightweight/blank tags, commit mismatches, packaged changelog/version mismatches,
-release arguments/assets/flags, and CLI error propagation. The existing release
+release arguments/package-and-help assets/flags, missing-help rejection, and `gh`
+error propagation. `Tests/CommandLine/CliHelpPlanTests.cs` verifies registration-driven
+nested/hidden handling. `Test-CliHelp.ps1` checks the off-repository helper against
+the workflow pin before executing it, installs the actual built package, and
+validates every help output and asset provenance in temporary storage. This local
+check does not exercise the public HTTPS workflow download. The existing release
 unit-test filter is `Category!=AssemblyAnalyzer`; analyzer fixtures still run
 under the existing CI policy, not the release job.
