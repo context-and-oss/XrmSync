@@ -264,9 +264,9 @@ public class ConfigValidateCommandTests
 
 		var output = new ConfigValidationOutput(configuration, configOptions, sharedOptions);
 
-		// Act & Assert - Should not throw even with invalid config
+		// Invalid configuration is reported without throwing, but returns a failed result.
 		using var _ = new ConsoleOutputSuppressor();
-		await output.OutputAllValidationResults();
+		Assert.False(await output.OutputAllValidationResults());
 	}
 
 	private class TestConfigReader(string configFile) : IConfigReader

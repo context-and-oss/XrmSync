@@ -10,7 +10,7 @@ internal class ConfigValidationOutput(
 	IOptions<XrmSyncConfiguration>? configOptions = null,
 	IOptions<ExecutionContext>? sharedOptions = null) : IConfigValidationOutput
 {
-	public Task OutputValidationResult(CancellationToken cancellationToken = default)
+	public Task<bool> OutputValidationResult(CancellationToken cancellationToken = default)
 	{
 		if (configOptions == null || sharedOptions == null)
 		{
@@ -29,20 +29,22 @@ internal class ConfigValidationOutput(
 			if (resolved == null)
 			{
 				Console.WriteLine($"No profiles configured in {configSource}");
-				return Task.CompletedTask;
+				var valid = OutputGlobalConfiguration(config) & OutputConnectionValidation(config, []);
+				Console.WriteLine(valid ? "Validation: PASSED" : "Validation: FAILED - See errors above");
+				return Task.FromResult(valid);
 			}
 			profile = resolved;
 		}
 		catch (XrmSyncException ex)
 		{
 			Console.WriteLine($"{ex.Message} Use --all to validate all profiles.");
-			return Task.CompletedTask;
+			return Task.FromResult(false);
 		};
 
 		Console.WriteLine($"Profile: '{profile.Name}' (from {configSource})");
 		Console.WriteLine();
 
-		var globalValid = OutputGlobalConfiguration(config);
+		var globalValid = OutputGlobalConfiguration(config) & OutputConnectionValidation(config, [profile]);
 
 		var allValid = OutputProfileValidation(profile) && globalValid;
 
@@ -56,10 +58,10 @@ internal class ConfigValidationOutput(
 			Console.WriteLine("Validation: FAILED - See errors above");
 		}
 
-		return Task.CompletedTask;
+		return Task.FromResult(allValid);
 	}
 
-	public Task OutputAllValidationResults(CancellationToken cancellationToken = default)
+	public Task<bool> OutputAllValidationResults(CancellationToken cancellationToken = default)
 	{
 		if (configOptions == null)
 		{
@@ -72,14 +74,16 @@ internal class ConfigValidationOutput(
 		if (config.Profiles.Count == 0)
 		{
 			Console.WriteLine($"No profiles configured in {configSource}");
-			return Task.CompletedTask;
+			var valid = OutputGlobalConfiguration(config) & OutputConnectionValidation(config, []);
+			Console.WriteLine(valid ? "Validation: PASSED" : "Validation: FAILED - See errors above");
+			return Task.FromResult(valid);
 		}
 
 		Console.WriteLine($"Validating all profiles (from {configSource})");
 		Console.WriteLine();
 
 		// Display global settings once
-		var globalValid = OutputGlobalConfiguration(config);
+		var globalValid = OutputGlobalConfiguration(config) & OutputConnectionValidation(config, config.Profiles);
 
 		var profileResults = new List<(string Name, bool Valid)>();
 
@@ -113,7 +117,7 @@ internal class ConfigValidationOutput(
 			Console.WriteLine("Validation: PASSED");
 		}
 
-		return Task.CompletedTask;
+		return Task.FromResult(passCount == profileResults.Count);
 	}
 
 	public Task OutputConfigList(CancellationToken cancellationToken = default)
@@ -171,6 +175,21 @@ internal class ConfigValidationOutput(
 		}
 
 		return Task.CompletedTask;
+	}
+
+	private bool OutputConnectionValidation(XrmSyncConfiguration config, IEnumerable<ProfileConfiguration> profiles)
+	{
+		var required = profiles.Any(DataverseConnectionValidator.RequiresConnection);
+		if (!required && !DataverseConnectionValidator.HasSettings(configuration))
+			return true;
+
+		var errors = DataverseConnectionValidator.Validate(configuration, config.CiMode);
+		Console.WriteLine($"{(errors.Count == 0 ? "✓" : "✗")} Dataverse Connection");
+		Console.WriteLine($"  Credential Type: {DataverseConnectionValidator.GetCredentialType(configuration)}");
+		foreach (var error in errors)
+			Console.WriteLine($"  Error: {error}");
+		Console.WriteLine();
+		return errors.Count == 0;
 	}
 
 	/// <summary>

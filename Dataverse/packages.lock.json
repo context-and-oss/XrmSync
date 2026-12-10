@@ -4,9 +4,9 @@
     "net10.0": {
       "DataverseConnection": {
         "type": "Direct",
-        "requested": "[1.2.6, )",
-        "resolved": "1.2.6",
-        "contentHash": "cWK5MRSGblr9F8238LJgx7U4SxhsGwvZ4KVsY4GzvW3gqgly+qr2rUcF4IOqGexHnz5kXE0fuhMCxpfWHPRJkg==",
+        "requested": "[1.2.7, )",
+        "resolved": "1.2.7",
+        "contentHash": "S4B1SZjYbJPl3xaPJ/u4uYKNj3if5ik3NwqdDAHQv25iJi0US1quPLhj/C5FByuNyKVEVfe+hatwDw1n5wKzEw==",
         "dependencies": {
           "Azure.Identity": "1.13.2",
           "Microsoft.Extensions.Caching.Memory": "9.0.0",

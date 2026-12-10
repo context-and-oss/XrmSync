@@ -76,7 +76,7 @@ internal class PluginAnalyzeCommand : XrmSyncCommandBase
 			.AddLogger()
 			.BuildServiceProvider();
 
-		return await RunAction(serviceProvider, ConfigurationScope.None, AnalyzeCommandAction, ct)
+		return await RunAction(serviceProvider, ConfigurationScope.None, AnalyzeCommandAction, ct, requiresDataverse: false)
 			? E_OK
 			: E_ERROR;
 	}
