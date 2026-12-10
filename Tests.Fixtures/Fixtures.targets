@@ -1,0 +1,15 @@
+<Project>
+  <ItemGroup>
+    <!-- Build fixtures without adding them or their private dependency to the test host. -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Plugin/Plugin.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Empty/Empty.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="CopyAnalyzerFixtures" AfterTargets="Build">
+    <ItemGroup>
+      <AnalyzerFixture Include="$(MSBuildThisFileDirectory)Plugin/bin/$(Configuration)/$(TargetFramework)/XrmSync.PluginFixture.dll" />
+      <AnalyzerFixture Include="$(MSBuildThisFileDirectory)Plugin/bin/$(Configuration)/$(TargetFramework)/XrmSync.TestDependency.dll" />
+      <AnalyzerFixture Include="$(MSBuildThisFileDirectory)Empty/bin/$(Configuration)/$(TargetFramework)/XrmSync.EmptyFixture.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(AnalyzerFixture)" DestinationFolder="$(OutDir)Fixtures" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -30,4 +30,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <Import Project="..\Tests.Fixtures\Fixtures.targets" />
+
 </Project>

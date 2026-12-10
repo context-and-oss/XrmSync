@@ -8,6 +8,11 @@
     <Project Path="Samples/4-Full-DAXIF/4-Full-DAXIF.csproj" />
     <Project Path="Samples/BusinessDomain/BusinessDomain.csproj" />
   </Folder>
+  <Folder Name="/Test fixtures/">
+    <Project Path="Tests.Fixtures/Dependency/Dependency.csproj" />
+    <Project Path="Tests.Fixtures/Plugin/Plugin.csproj" />
+    <Project Path="Tests.Fixtures/Empty/Empty.csproj" />
+  </Folder>
   <Folder Name="/Solution files/">
     <File Path=".config/dotnet-tools.json" />
     <File Path=".editorconfig" />

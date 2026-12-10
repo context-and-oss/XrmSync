@@ -49,4 +49,6 @@
     <None Include="C:\Users\mho\source\repos\XrmSync\Tests.Integration\.editorconfig" />
   </ItemGroup>
 
+  <Import Project="..\Tests.Fixtures\Fixtures.targets" />
+
 </Project>

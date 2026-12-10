@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>XrmSync.PluginFixture</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Dependency\Dependency.csproj" />
+    <PackageReference Include="XrmPluginCore.Abstractions" Version="1.1.0" />
+  </ItemGroup>
+</Project>
