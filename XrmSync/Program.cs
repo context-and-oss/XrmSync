@@ -18,6 +18,14 @@ var command = new CommandLineBuilder()
 	.WithRootCommandHandler()
 	.Build();
 
+// CI-only export from the same command tree used by the public CLI. No handlers run.
+var helpPlanPath = Environment.GetEnvironmentVariable("XRMSYNC_HELP_PLAN_PATH");
+if (!string.IsNullOrEmpty(helpPlanPath))
+{
+	CliHelpPlan.Write(command, helpPlanPath);
+	return 0;
+}
+
 var parseResult = command.Parse(args);
 
 // Print the tool header for actual command execution, but not for --help or --version.

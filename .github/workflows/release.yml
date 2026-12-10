@@ -44,6 +44,39 @@ jobs:
           release-version: ${{ steps.tag.outputs.version }}
           release-notes-path: ${{ github.event_name == 'push' && format('{0}/flightcontrol-release-notes.md', runner.temp) || '' }}
 
+      - name: Setup Node for CLI help capture
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install packaged CLI and generate registered help invocations
+        shell: pwsh
+        run: ./scripts/Prepare-CliHelp.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'flightcontrol-cli')
+
+      - name: Capture packaged CLI help
+        id: cli-help
+        env:
+          FLIGHTCONTROL_ORIGIN: ${{ vars.FLIGHTCONTROL_ORIGIN }}
+          CLI_HELP_SHA256: 880778bed65ad96e0494a01b0eb2f95cf59050e8c51573d8e6c62ee05ce463d5
+        shell: bash
+        run: |
+          : "${FLIGHTCONTROL_ORIGIN:?Set the FLIGHTCONTROL_ORIGIN repository variable to the FlightControl HTTPS origin}"
+          script="$RUNNER_TEMP/capture-cli-help.mjs"
+          curl --disable --fail --silent --show-error --proto '=https' --max-time 30 --retry 2 \
+            --output "$script" -- "${FLIGHTCONTROL_ORIGIN%/}/ci/v1/capture-cli-help.mjs"
+          if ! printf '%s  %s\n' "$CLI_HELP_SHA256" "$script" | sha256sum --check --status; then
+            echo 'The FlightControl CLI help helper did not match the pinned SHA-256.' >&2
+            exit 1
+          fi
+          asset="$RUNNER_TEMP/flightcontrol-cli-help.json"
+          commit=$(git rev-parse HEAD)
+          # Run public help away from repository-local configuration.
+          cd "$RUNNER_TEMP"
+          node "$script" \
+            "$FLIGHTCONTROL_HELP_PLAN" "$asset" "$FLIGHTCONTROL_CLI" \
+            "$GITHUB_REF_NAME" "$commit"
+          printf 'asset=%s\n' "$asset" >> "$GITHUB_OUTPUT"
+
       - name: 🔑 Login to NuGet (OIDC)
         id: nuget-login
         uses: nuget/login@v1
@@ -86,6 +119,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ steps.tag.outputs.version }}
+          CLI_HELP_ASSET: ${{ steps.cli-help.outputs.asset }}
         run: |
           $assets = @(Get-ChildItem -Path ./XrmSync/nupkg -File | Where-Object { $_.Extension -in '.nupkg', '.snupkg' })
           if ($assets.Count -eq 0) {
@@ -93,6 +127,10 @@ jobs:
           }
 
           $assetPaths = @($assets | ForEach-Object { $_.FullName })
+          if (-not $env:CLI_HELP_ASSET -or -not (Test-Path $env:CLI_HELP_ASSET -PathType Leaf)) {
+            throw "Packaged CLI help asset is required for the release"
+          }
+          $assetPaths += $env:CLI_HELP_ASSET
           $flags = @()
           if ($env:RELEASE_VERSION.Contains('-')) {
             $flags += '--prerelease', '--latest=false'
