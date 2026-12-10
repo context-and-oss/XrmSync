@@ -14,6 +14,7 @@ internal class ConfigValidateCommand : XrmSyncCommandBase
 	{
 		AddSharedOptions();
 		Add(AllOption);
+		Add(CommandOptions.CiMode);
 
 		SetAction(ExecuteAsync);
 	}
@@ -22,22 +23,21 @@ internal class ConfigValidateCommand : XrmSyncCommandBase
 	{
 		var all = parseResult.GetValue(AllOption);
 
-		// Build service provider - no overrides, just validate what's in the config
+		// Validate the configuration offline, optionally overriding CI mode for preflight.
 		var serviceProvider = GetConfigValidateServices()
 			.AddXrmSyncConfiguration(new ExecutionContext(null, null, null, null, parseResult.GetValue(CommandOptions.Profile)))
-			.AddOptions(baseOptions => baseOptions) // No overrides
+			.AddOptions(null, parseResult.GetValue(CommandOptions.CiMode), null)
 			.BuildServiceProvider();
 
 		try
 		{
 			var output = serviceProvider.GetRequiredService<IConfigValidationOutput>();
 
-			if (all)
-				await output.OutputAllValidationResults(cancellationToken);
-			else
-				await output.OutputValidationResult(cancellationToken);
+			var valid = all
+				? await output.OutputAllValidationResults(cancellationToken)
+				: await output.OutputValidationResult(cancellationToken);
 
-			return E_OK;
+			return valid ? E_OK : E_ERROR;
 		}
 		catch (Exception ex)
 		{

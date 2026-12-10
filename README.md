@@ -22,7 +22,7 @@ XrmSync is a powerful tool that helps you manage and synchronize your Microsoft 
 - **Watch Mode**: Stay running and re-sync automatically whenever the plugin assembly is rebuilt or a webresource file changes
 - **Dry Run Mode**: Preview changes without actually modifying your Dataverse environment
 - **Solution-aware**: Deploys plugins and webresources to specific Dataverse solutions
-- **Flexible Connection**: Supports connection string and URL-based Dataverse connections
+- **Flexible Authentication**: URL-based Dataverse connections using browser, device-code, Azure CLI, or headless token-broker authentication
 - **Configuration Files**: Support for JSON configuration files to streamline repetitive operations
 - **Named Configurations**: Manage multiple environments (dev, staging, prod) in a single config file
 - **Comprehensive Logging**: Configurable logging levels for debugging and monitoring
@@ -147,10 +147,10 @@ xrmsync plugins --dry-run --log-level Debug
 
 #### Runtime CLI Overrides
 
-When running via `--profile`, any sync-item field that isn't stored in the profile (e.g. credentials that shouldn't be committed to source control) can be supplied directly on the root command:
+When running via `--profile`, any sync-item field that isn't stored in the profile (e.g. environment-specific managed identity identifiers) can be supplied directly on the root command:
 
 ```bash
-# Supply managed identity credentials at runtime
+# Supply managed identity identifiers at runtime
 xrmsync --profile pipepro --client-id <guid> --tenant-id <guid>
 
 # Override the assembly path without editing appsettings.json
@@ -159,7 +159,7 @@ xrmsync --profile dev --assembly path/to/MyPlugin.dll
 # Override folder and restrict file types
 xrmsync --profile dev --folder path/to/webresources --file-extensions js css
 
-# Combine profile with execution overrides and credential overrides
+# Combine profile with execution overrides and managed identity overrides
 xrmsync --profile prod --dry-run --client-id <guid> --tenant-id <guid>
 ```
 
@@ -194,7 +194,7 @@ The root command accepts the following override options in addition to `--dry-ru
 | `--watch` | `--watch-mode` | Keep running and re-sync whenever the assembly changes. Overrides the per-item `Watch` setting. Ignored in CI mode. | No |
 | `--dry-run` | | Perform a dry run without making changes | No |
 | `--log-level` | `-l` | Set the minimum log level (Trace, Debug, Information, Warning, Error, Critical) | No |
-| `--ci-mode` | `--ci` | Enable CI mode which prefixes all warnings and errors | No |
+| `--ci-mode` | `--ci` | Enable CI mode: prefix warnings/errors and reject browser/device-code authentication | No |
 | `--profile` | `-p`, `--profile-name` | Name of the profile to load from appsettings.json | No |
 
 *Required when not present in appsettings.json
@@ -211,7 +211,7 @@ The root command accepts the following override options in addition to `--dry-ru
 | `--watch` | `--watch-mode` | Keep running and re-sync whenever a webresource file changes. Overrides the per-item `Watch` setting. Ignored in CI mode. | No |
 | `--dry-run` | | Perform a dry run without making changes | No |
 | `--log-level` | `-l` | Set the minimum log level (Trace, Debug, Information, Warning, Error, Critical) | No |
-| `--ci-mode` | `--ci` | Enable CI mode which prefixes all warnings and errors | No |
+| `--ci-mode` | `--ci` | Enable CI mode: prefix warnings/errors and reject browser/device-code authentication | No |
 | `--profile` | `-p`, `--profile-name` | Name of the profile to load from appsettings.json | No |
 
 *Required when not present in appsettings.json
@@ -259,7 +259,7 @@ A managed identity can be bound to a plugin assembly either **as part of plugin 
 
 #### As part of plugin sync (recommended)
 
-Supply `--client-id` and `--tenant-id` to the `plugins` command (or set `ManagedIdentityClientId`/`ManagedIdentityTenantId` on the Plugin sync item in `appsettings.json`). The managed identity is ensured right after the assembly is upserted — and runs regardless of whether the assembly binary changed, so a credential change applies even when the assembly itself is unchanged:
+Supply `--client-id` and `--tenant-id` to the `plugins` command (or set `ManagedIdentityClientId`/`ManagedIdentityTenantId` on the Plugin sync item in `appsettings.json`). The managed identity is ensured right after the assembly is upserted — and runs regardless of whether the assembly binary changed, so an identity change applies even when the assembly itself is unchanged:
 
 ```bash
 xrmsync plugins --assembly "path/to/your/plugin.dll" --solution-name "YourSolutionName" --client-id "<azure-app-client-id>" --tenant-id "<azure-tenant-id>"
@@ -296,7 +296,7 @@ xrmsync identity --operation Ensure --assembly-name "MyPlugin" --solution-name "
 | `--tenant-id` | `--tid` | Azure AD tenant ID for the managed identity | Yes (Ensure only) |
 | `--dry-run` | | Perform a dry run without making changes | No |
 | `--log-level` | `-l` | Set the minimum log level (Trace, Debug, Information, Warning, Error, Critical) | No |
-| `--ci-mode` | `--ci` | Enable CI mode which prefixes all warnings and errors | No |
+| `--ci-mode` | `--ci` | Enable CI mode: prefix warnings/errors and reject browser/device-code authentication | No |
 | `--profile` | `-p`, `--profile-name` | Name of the profile to load from appsettings.json | No |
 
 *Required when not present in appsettings.json. `--assembly` and `--assembly-name` are alternatives — supply one of them; `--assembly-name` wins when both are given.
@@ -325,13 +325,19 @@ xrmsync config validate --profile dev
 
 # Validate all profiles at once
 xrmsync config validate --all
+
+# Also verify that the authentication settings are eligible for CI
+xrmsync config validate --all --ci-mode
 ```
 
 The `config validate` command shows:
 - Which configuration file is being used (appsettings.json, appsettings.Development.json, etc.)
 - Resolved configuration values for each section (Plugin Sync, Plugin Analysis, Webresource Sync, Logger, Execution)
 - Validation status with specific errors if any
+- Dataverse connection settings (URL, credential selection, and required broker socket path)
 - Available commands based on the configuration
+
+Validation is offline: it does not sign in, request tokens, or check whether a broker socket is accessible. It returns exit code **0** on success and **1** on validation failure, including invalid connection settings or an unknown profile. Profiles containing Dataverse sync items require a URL; analysis-only profiles do not require connection settings. Explicitly configured connection settings are still checked, even when there are no profiles.
 
 **Example output:**
 ```
@@ -377,6 +383,47 @@ Available configurations (from appsettings.json):
   - prod
     ✗ No valid configurations
 ```
+
+### Dataverse Authentication
+
+Authentication settings are **top-level keys**, outside the `XrmSync` section. They may be supplied in `appsettings.json`, `appsettings.{DOTNET_ENVIRONMENT}.json` (the environment defaults to `Production`), or environment variables. Environment variables override the same keys in JSON; environment-specific JSON overrides the base file.
+
+| Key | Purpose |
+| --- | --- |
+| `DataverseUrl` | Required for commands that connect to Dataverse. Absolute HTTPS environment URL, without embedded credentials, a query, or a fragment. Legacy alias: `DATAVERSE_URL`. |
+| `DataverseTenantId` | Optional authentication tenant ID or tenant domain for browser, device-code, and Azure CLI credentials. Omit or leave empty to retain the credential's default tenant behavior. Ignored by broker authentication. |
+| `DataverseCredentialType` | `browser` (default), `devicecode`, `azcli`, or `broker`; values are case-insensitive and surrounding whitespace is ignored. Legacy alias: `DATAVERSE_CREDENTIAL_TYPE`. |
+| `DataverseTokenBrokerSocket` | Required for `broker`: absolute path to a trusted Unix-domain token-broker socket supplied by the task runtime. |
+
+If both a canonical key and its legacy alias are nonblank, the **canonical key wins**, even if the alias came from an environment variable. Prefer canonical keys consistently.
+
+For an interactive workstation:
+
+```json
+{
+  "DataverseUrl": "https://your-org.crm4.dynamics.com",
+  "DataverseTenantId": "<authentication-tenant-id>",
+  "DataverseCredentialType": "browser"
+}
+```
+
+Browser/device-code credentials retain the library's persistent caching defaults, isolated by environment and, when supplied, tenant. Changing the tenant may require signing in again.
+
+For a runtime-provided headless broker:
+
+```json
+{
+  "DataverseUrl": "https://your-org.crm4.dynamics.com",
+  "DataverseCredentialType": "broker",
+  "DataverseTokenBrokerSocket": "/run/task-runtime/dataverse.sock"
+}
+```
+
+The broker controls the identity and must grant access to the configured Dataverse environment. Broker failures are fail-closed: XrmSync does not fall back to a browser, device code, or Azure CLI. No app secret belongs in XrmSync's settings.
+
+**CI mode hard-fails browser and device-code authentication**, including an omitted credential type (which defaults to browser). This applies to `--ci-mode`/`--ci` and configured `XrmSync:CiMode`, using the effective CLI override. Validation happens before client creation or token acquisition, and a root profile containing Dataverse sync items is rejected before any item runs. Use `azcli` with an already authenticated CLI session or `broker` with a runtime-provided socket. Dry runs still connect and are subject to this guard; local assembly analysis does not authenticate.
+
+The plugin/identity commands' `--tenant-id` and `--client-id` identify the **managed identity linked to the plugin assembly**, not the credentials XrmSync uses to connect. Connection strings and `AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/`AZURE_TENANT_ID` alone are **not** authentication inputs for this CLI registration path.
 
 ### Configuration File Format
 
@@ -653,7 +700,7 @@ Each sync item must have a `Type` property indicating the sync type. In addition
 
 **Plugin sync with an inline managed identity:**
 
-Instead of a separate `Identity` sync item, the managed identity can be ensured directly as part of the plugin sync. The credentials can be kept out of source control and supplied at runtime via `--client-id`/`--tenant-id`.
+Instead of a separate `Identity` sync item, the managed identity can be ensured directly as part of the plugin sync. The identity identifiers can be kept out of source control and supplied at runtime via `--client-id`/`--tenant-id`.
 
 ```json
 {
@@ -800,63 +847,36 @@ Configure logging levels using the `--log-level` option:
 
 ## Azure DevOps Pipeline support
 
-It is possible to run XrmSync in an Azure DevOps pipeline.
+Use an `AzureCLI@2` task to provide an authenticated Azure CLI session, then explicitly select `azcli`. The Azure service connection's identity must also be configured as a Dataverse application user with the required permissions. A Power Platform service connection's client-secret variables alone do not authenticate XrmSync.
 
-Below is an example YAML snippet to get you started:
+After building your plugin and restoring the local tool manifest, a validation step can use:
+
 ```yaml
 parameters:
-  - name: environment
+  - name: azureServiceConnection
     type: string
-    default: Development
+  - name: dataverseUrl
+    type: string
+  - name: solutionName
+    type: string
 
 steps:
-- task: NuGetToolInstaller@1
-  displayName: 'NuGet tool installer'
-
-- task: NuGetCommand@2
-  displayName: 'NuGet restore'
+- task: AzureCLI@2
+  displayName: 'Validate Dataverse plugins'
   inputs:
-    command: 'restore'
-    restoreSolution: $(SolutionFile)
-
-- task: DotNetCoreCLI@2
-  displayName: 'Install dotnet tools'
-  inputs:
-    command: 'custom'
-    custom: 'tool'
-    arguments: 'restore'
+    azureSubscription: ${{ parameters.azureServiceConnection }}
+    scriptType: pscore
+    scriptLocation: inlineScript
     workingDirectory: '$(BasePath)/Tools'
-
-- task: PowerPlatformToolInstaller@2
-  displayName: 'Power Platform Tool Installer'
-
-- task: PowerPlatformSetConnectionVariables@2
-  displayName: 'Set Power Platform Connection Variables'
-  name: connectionVariables
-  inputs:
-    authenticationType: 'PowerPlatformSPN'
-    PowerPlatformSPN: ${{parameters.environment}}
-
-- task: VSBuild@1
-  displayName: 'Build solution'
-  inputs:
-    solution: $(SolutionFile)
-    platform: '$(BuildPlatform)'
-    configuration: '$(BuildConfiguration)'
-
-- task: DotNetCoreCLI@2
-  displayName: 'Validate Plugins'
+    inlineScript: |
+      dotnet tool run xrmsync plugins --assembly "$(PluginAssemblyPath)" --solution "${{ parameters.solutionName }}" --dry-run --ci-mode
+      exit $LASTEXITCODE
   env:
-    AZURE_CLIENT_ID: '$(connectionVariables.BuildTools.ApplicationId)'
-    AZURE_CLIENT_SECRET: '$(connectionVariables.BuildTools.ClientSecret)'
-    AZURE_TENANT_ID: '$(connectionVariables.BuildTools.TenantId)'
-    DATAVERSE_URL: '$(BuildTools.EnvironmentUrl)'
-  inputs:
-    command: 'custom'
-    custom: 'tool'
-    arguments: 'run xrmsync plugins --dry-run --ci'
-    workingDirectory: '$(BasePath)/Tools'
+    DataverseUrl: ${{ parameters.dataverseUrl }}
+    DataverseCredentialType: azcli
 ```
+
+Alternatively, use the broker settings above when your agent runtime supplies a trusted Dataverse token broker. XrmSync does not create the broker or establish an Azure CLI login for you.
 
 ## Project Structure
 

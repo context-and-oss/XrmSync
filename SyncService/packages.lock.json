@@ -78,8 +78,8 @@
       },
       "DataverseConnection": {
         "type": "Transitive",
-        "resolved": "1.2.6",
-        "contentHash": "cWK5MRSGblr9F8238LJgx7U4SxhsGwvZ4KVsY4GzvW3gqgly+qr2rUcF4IOqGexHnz5kXE0fuhMCxpfWHPRJkg==",
+        "resolved": "1.2.7",
+        "contentHash": "S4B1SZjYbJPl3xaPJ/u4uYKNj3if5ik3NwqdDAHQv25iJi0US1quPLhj/C5FByuNyKVEVfe+hatwDw1n5wKzEw==",
         "dependencies": {
           "Azure.Identity": "1.13.2",
           "Microsoft.Extensions.Caching.Memory": "9.0.0",
@@ -350,7 +350,7 @@
       "XrmSync.Dataverse": {
         "type": "Project",
         "dependencies": {
-          "DataverseConnection": "[1.2.6, )",
+          "DataverseConnection": "[1.2.7, )",
           "Microsoft.PowerPlatform.Dataverse.Client": "[1.2.10, )",
           "System.Security.Cryptography.Xml": "[10.0.13, )",
           "XrmSync.Model": "[1.0.0, )"
