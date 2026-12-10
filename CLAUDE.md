@@ -196,10 +196,14 @@ All validation rules are executed before synchronization begins. Validation fail
 
 ### Dataverse Connection
 
-Uses the `DataverseConnection` NuGet package for authentication. Supports:
-- Environment variables: `DATAVERSE_URL`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`
-- Connection strings
-- Interactive authentication
+Uses `DataverseConnection` 1.2.7 for authentication through the registered `IConfiguration`:
+- Top-level JSON/environment keys: `DataverseUrl`, optional `DataverseTenantId`, `DataverseCredentialType`, and `DataverseTokenBrokerSocket` (required only for broker mode).
+- Legacy aliases: `DATAVERSE_URL` and `DATAVERSE_CREDENTIAL_TYPE`. Nonblank canonical keys take precedence over aliases.
+- Credential values: `browser` (default), `devicecode`, `azcli`, and `broker`; selecting a credential never creates a fallback chain.
+- `DataverseTenantId` targets the login tenant for browser/device-code/Azure CLI; it is ignored by broker mode. It is independent of the plugin managed identity's `--tenant-id` and `--client-id`.
+- The CLI does not directly consume connection strings or `AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/`AZURE_TENANT_ID` for authentication. Headless runs use an already authenticated Azure CLI session or a runtime-provided token broker.
+
+`DataverseConnectionValidator` checks connection settings before `ServiceClient` resolution. Effective CI mode (CLI override or `XrmSync:CiMode`) hard-fails browser/device-code authentication, including the implicit browser default, before any token request. Root profile preflight applies the same guard before running any items. Analysis-only execution does not require or resolve a connection. `config validate`/`--all` validate connection settings offline and return nonzero on failure; `config validate --ci-mode` checks CI eligibility too. Client construction/authentication failures are caught by `RunAction` and reported without an unhandled stack trace.
 
 See [DataverseConnection docs](https://github.com/context-and-oss/DataverseConnection) for details.
 

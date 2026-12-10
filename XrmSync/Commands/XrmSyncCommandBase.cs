@@ -1,6 +1,8 @@
 using System.CommandLine;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using XrmSync.Dataverse.Interfaces;
 using XrmSync.Model;
 using XrmSync.Model.Exceptions;
@@ -8,6 +10,7 @@ using XrmSync.Extensions;
 using XrmSync.Options;
 using XrmSync.SyncService;
 using XrmSync.Watch;
+using OptionsValidationException = XrmSync.Model.Exceptions.OptionsValidationException;
 
 namespace XrmSync.Commands;
 
@@ -182,28 +185,45 @@ internal abstract class XrmSyncCommandBase(string name, string description) : Co
 		IServiceProvider serviceProvider,
 		ConfigurationScope configurationScope,
 		Func<IServiceProvider, CancellationToken, Task<bool>> action,
-		CancellationToken cancellationToken)
+		CancellationToken cancellationToken,
+		bool requiresDataverse = true)
 	{
-		var dataverseReader = serviceProvider.GetService<IDataverseReader>();
-		if (dataverseReader != null)
-		{
-			var logger = serviceProvider.GetRequiredService<ILogger<XrmSyncCommandBase>>();
-			logger.LogInformation("Connected to Dataverse at {dataverseUrl}", dataverseReader.ConnectedHost);
-		}
-
-		// Validate options before taking further action
 		try
 		{
+			// Validate before resolving any services that can authenticate or contact Dataverse.
 			var validator = serviceProvider.GetRequiredService<IConfigurationValidator>();
 			validator.Validate(configurationScope);
+
+			if (requiresDataverse)
+			{
+				var configuration = serviceProvider.GetRequiredService<IConfiguration>();
+				var context = serviceProvider.GetRequiredService<IOptions<ExecutionContext>>().Value;
+				DataverseConnectionValidator.ValidateOrThrow(configuration, context.CiMode == true);
+
+				var dataverseReader = serviceProvider.GetRequiredService<IDataverseReader>();
+				var logger = serviceProvider.GetRequiredService<ILogger<XrmSyncCommandBase>>();
+				logger.LogInformation("Connected to Dataverse at {dataverseUrl}", dataverseReader.ConnectedHost);
+			}
+
+			return await action(serviceProvider, cancellationToken);
 		}
 		catch (OptionsValidationException ex)
 		{
 			Console.Error.WriteLine($"Configuration validation failed:{Environment.NewLine}{ex.Message}");
 			return false;
 		}
-
-		return await action(serviceProvider, cancellationToken);
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			Console.Error.WriteLine("Operation canceled.");
+			return false;
+		}
+		catch (Exception ex)
+		{
+			// Includes ServiceClient construction/authentication failures, which occur before the
+			// sync action's error handler. Do not dump stack traces or credential objects.
+			Console.Error.WriteLine($"Command failed: {ex.Message}");
+			return false;
+		}
 	}
 
 	/// <summary>

@@ -84,7 +84,7 @@ internal static class CliOptions
 	{
 		public static readonly CliOptionDescriptor CiMode = new(
 			"--ci-mode", ["--ci"],
-			"Enable CI mode which prefixes all warnings and errors for easier parsing in CI systems",
+			"Enable CI mode: prefix warnings/errors, disable watching, and reject browser/device-code authentication for Dataverse commands",
 			Arity: System.CommandLine.ArgumentArity.ZeroOrOne);
 
 		public static readonly CliOptionDescriptor LogLevel = new(

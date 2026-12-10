@@ -160,10 +160,13 @@ internal class XrmSyncRootCommand : XrmSyncCommandBase
 		{
 			var validator = serviceProvider.GetRequiredService<IConfigurationValidator>();
 			validator.Validate(ConfigurationScope.All);
+			// Abort the whole profile before any item runs if its connection is invalid or interactive in CI.
+			if (DataverseConnectionValidator.RequiresConnection(mergedProfile))
+				DataverseConnectionValidator.ValidateOrThrow(new ConfigReader().GetConfiguration(), mergedConfig.CiMode);
 		}
 		catch (Exception ex)
 		{
-			logger.LogCritical(ex, "Configuration validation failed — aborting:{nl}{message}", Environment.NewLine, ex.Message);
+			logger.LogError("Configuration validation failed — aborting:{nl}{message}", Environment.NewLine, ex.Message);
 			return E_ERROR;
 		}
 
