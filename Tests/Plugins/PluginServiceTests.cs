@@ -56,6 +56,88 @@ public class PluginServiceTests
 	}
 
 	[Fact]
+	public void GetPluginAssemblyAttachesEachStepToItsParent()
+	{
+		var solutionId = Guid.NewGuid();
+		var assembly = new AssemblyInfo("RemoteAssembly") { Id = Guid.NewGuid(), Version = "1.0.0.0", Hash = "hash" };
+		var first = new PluginDefinition("First") { Id = Guid.NewGuid(), PluginSteps = [] };
+		var second = new PluginDefinition("Second") { Id = Guid.NewGuid(), PluginSteps = [] };
+		var empty = new PluginDefinition("Empty") { Id = Guid.NewGuid(), PluginSteps = [] };
+		List<PluginDefinition> types = [first, second, empty];
+		Step MakeStep(string name) => new(name)
+		{
+			Id = Guid.NewGuid(), ExecutionStage = ExecutionStage.PreValidation,
+			EventOperation = "Create", LogicalName = "account", Deployment = 0,
+			ExecutionMode = 0, ExecutionOrder = 1, FilteredAttributes = "",
+			UserContext = Guid.Empty, AsyncAutoDelete = false, PluginImages = []
+		};
+		var firstStep = MakeStep("FirstStep");
+		var secondStep = MakeStep("SecondStep");
+		var extraStep = MakeStep("ExtraStep");
+		var image = new Image("PreImage") { Id = Guid.NewGuid(), EntityAlias = "pre", Attributes = "name", ImageType = 0 };
+		firstStep.PluginImages.Add(image);
+		var api = new CustomApiDefinition("Api")
+		{
+			PluginType = new PluginType("ApiPlugin"), UniqueName = "new_Api", DisplayName = "Api",
+			Description = "Description", BoundEntityLogicalName = "", ExecutePrivilegeName = ""
+		};
+		pluginAssemblyReader.GetPluginAssembly(solutionId, assembly.Name).Returns(assembly);
+		pluginReader.GetPluginTypes(assembly.Id).Returns(types);
+		pluginReader.GetPluginSteps(types, solutionId).Returns(
+			new List<ParentReference<Step, PluginDefinition>> {
+				new(secondStep, second), new(firstStep, first), new(extraStep, first)
+			});
+		customApiReader.GetCustomApis(solutionId, assembly.Id).Returns(new List<CustomApiDefinition> { api });
+
+		var result = plugin.GetPluginAssembly(solutionId, assembly.Name);
+
+		Assert.NotNull(result);
+		Assert.Equal(3, result.Plugins.Count);
+		Assert.Collection(result.Plugins[0].PluginSteps,
+			s => Assert.Same(firstStep, s), s => Assert.Same(extraStep, s));
+		Assert.Same(secondStep, Assert.Single(result.Plugins[1].PluginSteps));
+		Assert.Empty(result.Plugins[2].PluginSteps);
+		Assert.Same(image, Assert.Single(result.Plugins[0].PluginSteps[0].PluginImages));
+		Assert.Same(api, Assert.Single(result.CustomApis));
+		Assert.Equal(assembly.Id, result.Id);
+		pluginReader.Received(1).GetPluginTypes(assembly.Id);
+		pluginReader.Received(1).GetPluginSteps(types, solutionId);
+	}
+
+	[Fact]
+	public void GetPluginAssemblyReturnsNullWithoutReadingChildrenWhenAssemblyIsMissing()
+	{
+		var solutionId = Guid.NewGuid();
+		pluginAssemblyReader.GetPluginAssembly(solutionId, "Missing").Returns((AssemblyInfo?)null);
+
+		var result = plugin.GetPluginAssembly(solutionId, "Missing");
+
+		Assert.Null(result);
+		pluginReader.DidNotReceive().GetPluginTypes(Arg.Any<Guid>());
+		pluginReader.DidNotReceive().GetPluginSteps(Arg.Any<IEnumerable<PluginDefinition>>(), Arg.Any<Guid>());
+		customApiReader.DidNotReceive().GetCustomApis(Arg.Any<Guid>(), Arg.Any<Guid>());
+	}
+
+	[Fact]
+	public void GetPluginAssemblyRetainsTypesWhenNoStepsAreReturned()
+	{
+		var solutionId = Guid.NewGuid();
+		var assembly = new AssemblyInfo("RemoteAssembly") { Id = Guid.NewGuid(), Version = "1.0.0.0", Hash = "hash" };
+		var type = new PluginDefinition("EmptyPlugin") { Id = Guid.NewGuid(), PluginSteps = [] };
+		List<PluginDefinition> types = [type];
+		pluginAssemblyReader.GetPluginAssembly(solutionId, assembly.Name).Returns(assembly);
+		pluginReader.GetPluginTypes(assembly.Id).Returns(types);
+		pluginReader.GetPluginSteps(types, solutionId).Returns(new List<ParentReference<Step, PluginDefinition>>());
+		customApiReader.GetCustomApis(solutionId, assembly.Id).Returns(new List<CustomApiDefinition>());
+
+		var result = plugin.GetPluginAssembly(solutionId, assembly.Name);
+
+		Assert.NotNull(result);
+		Assert.Same(type, Assert.Single(result.Plugins));
+		Assert.Empty(result.Plugins[0].PluginSteps);
+	}
+
+	[Fact]
 	public void CreatePluginAssemblyCallsWriterAndReturnsAssemblyWithId()
 	{
 		// Arrange
