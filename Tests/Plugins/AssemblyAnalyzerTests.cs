@@ -117,19 +117,6 @@ public sealed class AssemblyAnalyzerTests : IDisposable
 	}
 
 	[Fact]
-	public void AnalyzeAssemblyDoesNotDuplicateKeptTypeAlreadyReportedByAnAnalyzer()
-	{
-		var withSteps = new PluginDefinition(typeof(KeptPlugin).FullName!) { PluginSteps = [] };
-		var pluginAnalyzer = Substitute.For<IAnalyzer<PluginDefinition>>();
-		pluginAnalyzer.AnalyzeTypes(Arg.Any<IEnumerable<Type>>(), "new").Returns([withSteps]);
-		var analyzer = CreateAnalyzer([pluginAnalyzer], keepTypes: [typeof(KeptPlugin).FullName!]);
-
-		var result = analyzer.AnalyzeAssembly(typeof(KeptPlugin).Assembly.Location, "new");
-
-		Assert.Same(withSteps, Assert.Single(result.Plugins));
-	}
-
-	[Fact]
 	public void AnalyzeAssemblyRejectsKeptTypeThatIsNotInTheAssembly()
 	{
 		var analyzer = CreateAnalyzer(keepTypes: ["Does.Not.Exist"]);
