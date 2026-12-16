@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -16,7 +17,8 @@ namespace XrmSync.Analyzer;
 internal class AssemblyAnalyzer(
 	ILogger<AssemblyAnalyzer> logger,
 	IEnumerable<IAnalyzer<PluginDefinition>> pluginAnalyzers,
-	IEnumerable<IAnalyzer<CustomApiDefinition>> customApiAnalyzers) : IAssemblyAnalyzer
+	IEnumerable<IAnalyzer<CustomApiDefinition>> customApiAnalyzers,
+	IOptions<PluginSyncCommandOptions>? pluginSyncOptions = null) : IAssemblyAnalyzer
 {
 	public AssemblyInfo AnalyzeAssembly(string dllPath, string prefix)
 	{
@@ -58,7 +60,7 @@ internal class AssemblyAnalyzer(
 				Version = assemblyVersion,
 				Hash = hash,
 				DllPath = dllFullPath,
-				Plugins = [.. pluginAnalyzers.SelectMany(a => a.AnalyzeTypes(types, prefix)).OrderBy(d => d.Name)],
+				Plugins = [.. AddKeptTypes(pluginAnalyzers.SelectMany(a => a.AnalyzeTypes(types, prefix)).ToList(), types).OrderBy(d => d.Name)],
 				CustomApis = [.. customApiAnalyzers.SelectMany(a => a.AnalyzeTypes(types, prefix)).OrderBy(d => d.Name)],
 			};
 		}
@@ -67,5 +69,33 @@ internal class AssemblyAnalyzer(
 			var messages = string.Join(Environment.NewLine, ex.InnerExceptions.Select(e => $"  - {e.Message}"));
 			throw new AnalysisException($"Assembly analysis failed with {ex.InnerExceptions.Count} error(s):{Environment.NewLine}{messages}", ex);
 		}
+	}
+
+	private List<PluginDefinition> AddKeptTypes(List<PluginDefinition> plugins, IEnumerable<Type> types)
+	{
+		var keepTypes = pluginSyncOptions?.Value.KeepTypes ?? [];
+		if (keepTypes.Count == 0)
+			return plugins;
+
+		var errors = new List<string>();
+		var registered = plugins.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+		foreach (var name in keepTypes.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()))
+		{
+			if (!registered.Add(name))
+				continue; // Already registered through its own steps, or listed twice
+
+			var type = types.FirstOrDefault(t => t.FullName == name);
+			if (type is null)
+				errors.Add($"KeepTypes: type '{name}' was not found in the assembly.");
+			else if (type.IsAbstract || !type.IsClass || !type.GetInterfaces().Any(i => i.FullName == "Microsoft.Xrm.Sdk.IPlugin"))
+				errors.Add($"KeepTypes: type '{name}' must be a concrete class implementing Microsoft.Xrm.Sdk.IPlugin.");
+			else
+				plugins.Add(new PluginDefinition(name) { PluginSteps = [] });
+		}
+
+		if (errors.Count > 0)
+			throw new AnalysisException(string.Join(Environment.NewLine, errors));
+
+		return plugins;
 	}
 }

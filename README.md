@@ -567,6 +567,7 @@ Each sync item must have a `Type` property indicating the sync type. In addition
 | `ManagedIdentityTenantId` | string | Azure AD tenant ID (GUID). Required together with `ManagedIdentityClientId` | null |
 | `AllowEmptyTypes` | boolean | Keep plugin types registered when they no longer have steps instead of deleting them (avoids forcing a full upgrade of managed solutions) | false |
 | `NoDelete` | boolean | Only create and update — never delete plugin types, steps, images or custom APIs that no longer exist locally. Records that must be recreated because an immutable property changed are still replaced. | false |
+| `KeepTypes` | string[] | Full names of plugin types to register even though they declare no steps of their own (normally a type without steps is not synced). For types whose steps are created outside XrmSync, e.g. at runtime. Each name must be a concrete class implementing `IPlugin`. Combine with `NoDelete` so the externally created steps are not removed as orphans | null |
 | `Watch` | boolean | Re-sync automatically whenever the assembly changes. See [Watch Mode](#watch-mode) | false |
 
 **Webresource Sync Item (Type: "Webresource")**
