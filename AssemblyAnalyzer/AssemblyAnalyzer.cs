@@ -71,22 +71,18 @@ internal class AssemblyAnalyzer(
 		}
 	}
 
-	/// <summary>
-	/// The analyzers only report plugin types that declare steps. Types named in
-	/// <see cref="PluginSyncCommandOptions.KeepTypes"/> are added as step-less definitions, so they are
-	/// still registered as plugin types — for types whose steps are managed outside XrmSync.
-	/// </summary>
 	private List<PluginDefinition> AddKeptTypes(List<PluginDefinition> plugins, IEnumerable<Type> types)
 	{
-		var keepTypes = pluginSyncOptions?.Value.KeepTypes;
-		if (keepTypes is not { Count: > 0 })
+		var keepTypes = pluginSyncOptions?.Value.KeepTypes ?? [];
+		if (keepTypes.Count == 0)
 			return plugins;
 
 		var errors = new List<string>();
-		foreach (var name in keepTypes.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.Ordinal))
+		var registered = plugins.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+		foreach (var name in keepTypes.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()))
 		{
-			if (plugins.Any(p => p.Name == name))
-				continue; // Already registered through its own steps
+			if (!registered.Add(name))
+				continue; // Already registered through its own steps, or listed twice
 
 			var type = types.FirstOrDefault(t => t.FullName == name);
 			if (type is null)
