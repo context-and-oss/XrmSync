@@ -302,6 +302,8 @@ internal class ConfigValidationOutput(
 				Console.WriteLine($"      Solution Name: {profile.ResolveSolutionName(plugin)}");
 				Console.WriteLine($"      Allow Empty Types: {plugin.AllowEmptyTypes}");
 				Console.WriteLine($"      No Delete: {plugin.NoDelete}");
+				if (plugin.KeepTypes is { Count: > 0 })
+					Console.WriteLine($"      Keep Types: {string.Join(", ", plugin.KeepTypes)}");
 				Console.WriteLine($"      Watch: {plugin.Watch}");
 				break;
 			case PluginAnalysisSyncItem analysis:

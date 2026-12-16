@@ -31,7 +31,7 @@ internal class PluginSyncCommand : XrmSyncCommandBase
 	public override async Task<int?> ExecuteFromProfile(SyncItem syncItem, ExecutionContext ctx, CancellationToken ct)
 	{
 		if (syncItem is not PluginSyncItem plugin) return null;
-		return await RunCore(plugin.AssemblyPath ?? string.Empty, ctx.SolutionName ?? string.Empty, plugin.ManagedIdentityClientId, plugin.ManagedIdentityTenantId, plugin.AllowEmptyTypes, plugin.NoDelete, ctx.DryRun, ctx.CiMode, ctx.LogLevel, ctx.ProfileName, ct);
+		return await RunCore(plugin.AssemblyPath ?? string.Empty, ctx.SolutionName ?? string.Empty, plugin.ManagedIdentityClientId, plugin.ManagedIdentityTenantId, plugin.AllowEmptyTypes, plugin.NoDelete, plugin.KeepTypes, ctx.DryRun, ctx.CiMode, ctx.LogLevel, ctx.ProfileName, ct);
 	}
 
 	private async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
@@ -59,10 +59,11 @@ internal class PluginSyncCommand : XrmSyncCommandBase
 		var finalTenantId = tenantId.GetValueOrDefault(item?.ManagedIdentityTenantId ?? string.Empty);
 		var finalAllowEmptyTypes = allowEmptyTypes ?? item?.AllowEmptyTypes ?? false;
 		var finalNoDelete = noDelete ?? item?.NoDelete ?? false;
+		var finalKeepTypes = item?.KeepTypes;
 
 		var watchSettings = ResolveWatchSettings(watch, item?.Watch ?? false, ciMode);
 
-		var initialResult = await RunCore(finalAssemblyPath, finalSolutionName, finalClientId, finalTenantId, finalAllowEmptyTypes, finalNoDelete, dryRun, ciMode, logLevel, profileName, cancellationToken);
+		var initialResult = await RunCore(finalAssemblyPath, finalSolutionName, finalClientId, finalTenantId, finalAllowEmptyTypes, finalNoDelete, finalKeepTypes, dryRun, ciMode, logLevel, profileName, cancellationToken);
 
 		if (!watchSettings.Enabled)
 			return initialResult;
@@ -72,7 +73,7 @@ internal class PluginSyncCommand : XrmSyncCommandBase
 			return initialResult;
 
 		await CreateWatchLoop(watchSettings, dryRun, ciMode, logLevel, profileName)
-			.RunAsync([target], (_, ct) => RunCore(finalAssemblyPath, finalSolutionName, finalClientId, finalTenantId, finalAllowEmptyTypes, finalNoDelete, dryRun, ciMode, logLevel, profileName, ct), cancellationToken);
+			.RunAsync([target], (_, ct) => RunCore(finalAssemblyPath, finalSolutionName, finalClientId, finalTenantId, finalAllowEmptyTypes, finalNoDelete, finalKeepTypes, dryRun, ciMode, logLevel, profileName, ct), cancellationToken);
 
 		return initialResult;
 	}
@@ -84,6 +85,7 @@ internal class PluginSyncCommand : XrmSyncCommandBase
 		string? managedIdentityTenantId,
 		bool allowEmptyTypes,
 		bool noDelete,
+		IReadOnlyList<string>? keepTypes,
 		bool? dryRun,
 		bool? ciMode,
 		LogLevel? logLevel,
@@ -109,7 +111,7 @@ internal class PluginSyncCommand : XrmSyncCommandBase
 		var serviceProvider = GetPluginSyncServices()
 			.AddXrmSyncConfiguration(new ExecutionContext(null, null, null, null, profileName))
 			.AddOptions(dryRun, ciMode, logLevel)
-			.AddSingleton(MSOptions.Create(new PluginSyncCommandOptions(assemblyPath, solutionName, managedIdentityClientId, managedIdentityTenantId, allowEmptyTypes, noDelete)))
+			.AddSingleton(MSOptions.Create(new PluginSyncCommandOptions(assemblyPath, solutionName, managedIdentityClientId, managedIdentityTenantId, allowEmptyTypes, noDelete, keepTypes)))
 			.AddLogger()
 			.BuildServiceProvider();
 

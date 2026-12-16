@@ -114,4 +114,30 @@ public class NoDeleteConfigurationTests
 		Assert.True(plugin.AllowEmptyTypes);
 		Assert.False(plugin.NoDelete);
 	}
+
+	[Fact]
+	public void KeepTypesAreBoundOnPluginItems()
+	{
+		const string configJson = """
+        {
+          "XrmSync": {
+            "Profiles": [
+              {
+                "Name": "default",
+                "SolutionName": "MySolution",
+                "AssemblyPath": "a.dll",
+                "Sync": [
+                  { "Type": "Plugin", "KeepTypes": ["My.Namespace.RuntimeStepsPlugin"] }
+                ]
+              }
+            ]
+          }
+        }
+        """;
+
+		var config = BuildFrom(configJson);
+		var plugin = Assert.IsType<PluginSyncItem>(Assert.Single(Assert.Single(config.Profiles).Sync));
+
+		Assert.Equal(["My.Namespace.RuntimeStepsPlugin"], plugin.KeepTypes);
+	}
 }

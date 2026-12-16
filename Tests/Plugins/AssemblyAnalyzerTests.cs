@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Xrm.Sdk;
 using NSubstitute;
 using System.Reflection;
 using XrmSync.Analyzer;
@@ -103,6 +105,52 @@ public sealed class AssemblyAnalyzerTests : IDisposable
 	}
 
 	[Fact]
+	public void AnalyzeAssemblyAddsKeptTypeWithoutSteps()
+	{
+		var analyzer = CreateAnalyzer(keepTypes: [typeof(KeptPlugin).FullName!]);
+
+		var result = analyzer.AnalyzeAssembly(typeof(KeptPlugin).Assembly.Location, "new");
+
+		var kept = Assert.Single(result.Plugins);
+		Assert.Equal(typeof(KeptPlugin).FullName, kept.Name);
+		Assert.Empty(kept.PluginSteps);
+	}
+
+	[Fact]
+	public void AnalyzeAssemblyDoesNotDuplicateKeptTypeAlreadyReportedByAnAnalyzer()
+	{
+		var withSteps = new PluginDefinition(typeof(KeptPlugin).FullName!) { PluginSteps = [] };
+		var pluginAnalyzer = Substitute.For<IAnalyzer<PluginDefinition>>();
+		pluginAnalyzer.AnalyzeTypes(Arg.Any<IEnumerable<Type>>(), "new").Returns([withSteps]);
+		var analyzer = CreateAnalyzer([pluginAnalyzer], keepTypes: [typeof(KeptPlugin).FullName!]);
+
+		var result = analyzer.AnalyzeAssembly(typeof(KeptPlugin).Assembly.Location, "new");
+
+		Assert.Same(withSteps, Assert.Single(result.Plugins));
+	}
+
+	[Fact]
+	public void AnalyzeAssemblyRejectsKeptTypeThatIsNotInTheAssembly()
+	{
+		var analyzer = CreateAnalyzer(keepTypes: ["Does.Not.Exist"]);
+
+		var ex = Assert.Throws<AnalysisException>(() => analyzer.AnalyzeAssembly(typeof(KeptPlugin).Assembly.Location, "new"));
+
+		Assert.Contains("Does.Not.Exist", ex.Message);
+		Assert.Contains("not found", ex.Message);
+	}
+
+	[Fact]
+	public void AnalyzeAssemblyRejectsKeptTypeThatIsNotAPlugin()
+	{
+		var analyzer = CreateAnalyzer(keepTypes: [typeof(NotAPlugin).FullName!]);
+
+		var ex = Assert.Throws<AnalysisException>(() => analyzer.AnalyzeAssembly(typeof(KeptPlugin).Assembly.Location, "new"));
+
+		Assert.Contains("IPlugin", ex.Message);
+	}
+
+	[Fact]
 	public void GetLoadableTypesRetainsSuccessfullyLoadedTypesAfterPartialFailure()
 	{
 		var assembly = new PartiallyLoadableAssembly();
@@ -124,8 +172,10 @@ public sealed class AssemblyAnalyzerTests : IDisposable
 
 	private static AssemblyAnalyzer CreateAnalyzer(
 		IEnumerable<IAnalyzer<PluginDefinition>>? plugins = null,
-		IEnumerable<IAnalyzer<CustomApiDefinition>>? apis = null) =>
-		new(NullLogger<AssemblyAnalyzer>.Instance, plugins ?? [], apis ?? []);
+		IEnumerable<IAnalyzer<CustomApiDefinition>>? apis = null,
+		IReadOnlyList<string>? keepTypes = null) =>
+		new(NullLogger<AssemblyAnalyzer>.Instance, plugins ?? [], apis ?? [],
+			keepTypes is null ? null : Options.Create(PluginSyncCommandOptions.Empty with { KeepTypes = keepTypes }));
 
 	private static CustomApiDefinition MakeApi(string name) => new(name)
 	{
@@ -140,3 +190,10 @@ public sealed class AssemblyAnalyzerTests : IDisposable
 			[new TypeLoadException("Missing first dependency"), new TypeLoadException("Missing second dependency")]);
 	}
 }
+
+public class KeptPlugin : IPlugin
+{
+	public void Execute(IServiceProvider serviceProvider) { }
+}
+
+public class NotAPlugin;

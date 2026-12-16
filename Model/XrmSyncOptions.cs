@@ -99,7 +99,7 @@ public abstract record SyncItem
 	public bool Watch { get; init; }
 }
 
-public record PluginSyncItem(string? AssemblyPath = null, string? ManagedIdentityClientId = null, string? ManagedIdentityTenantId = null, bool AllowEmptyTypes = false, bool NoDelete = false) : SyncItem
+public record PluginSyncItem(string? AssemblyPath = null, string? ManagedIdentityClientId = null, string? ManagedIdentityTenantId = null, bool AllowEmptyTypes = false, bool NoDelete = false, List<string>? KeepTypes = null) : SyncItem
 {
 	public const string TypeName = "Plugin";
 	public static PluginSyncItem Empty => new();

@@ -82,7 +82,8 @@ internal class XrmSyncConfigurationBuilder(IConfiguration configuration) : IConf
 					itemSection.GetValue<string>(nameof(PluginSyncItem.ManagedIdentityClientId)),
 					itemSection.GetValue<string>(nameof(PluginSyncItem.ManagedIdentityTenantId)),
 					itemSection.GetValue<bool>(nameof(PluginSyncItem.AllowEmptyTypes)),
-					itemSection.GetValue<bool>(nameof(PluginSyncItem.NoDelete))
+					itemSection.GetValue<bool>(nameof(PluginSyncItem.NoDelete)),
+					itemSection.GetSection(nameof(PluginSyncItem.KeepTypes)).Get<List<string>>()
 				),
 				PluginAnalysisSyncItem.TypeName => new PluginAnalysisSyncItem(
 					itemSection.GetValue<string>(nameof(PluginAnalysisSyncItem.AssemblyPath)),
